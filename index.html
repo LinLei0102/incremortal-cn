@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Incremortal</title>
+<style>
+* { margin: 0; padding: 0; }
+html, body {
+	width: 100%; height: 100%;
+	overflow: hidden;
+	background: #231e1d;
+	overscroll-behavior: none;
+	touch-action: none;
+}
+#canvas {
+	display: block;
+	outline: none;
+	-webkit-touch-callout: none;
+	-webkit-user-select: none;
+	user-select: none;
+}
+#status {
+	position: absolute; top: 0; left: 0; right: 0; bottom: 0;
+	display: flex; flex-direction: column;
+	align-items: center; justify-content: center;
+	font-family: 'Georgia', 'Times New Roman', serif; color: #d4c4a0;
+	background: #231e1d;
+	z-index: 10;
+}
+#status-progress {
+	width: 300px; height: 6px; background: #333; border-radius: 3px;
+	margin-top: 12px; overflow: hidden;
+}
+#status-progress-inner {
+	width: 0%; height: 100%; background: #c8a84a; border-radius: 3px;
+	transition: width 0.2s;
+}
+#status-notice { margin-top: 8px; font-size: 13px; color: #8a7a5a; }
+#status.hidden { display: none; }
+</style>
+<link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
+<link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
+
+</head>
+<body>
+<canvas id="canvas" tabindex="1">Your browser does not support the canvas tag.</canvas>
+<div id="status">
+	<div style="font-size: 20px; font-style: italic; color: #c8a84a; margin-bottom: 4px;">Incremortal</div>
+	<div>Loading...</div>
+	<div id="status-progress"><div id="status-progress-inner"></div></div>
+	<div id="status-notice"></div>
+</div>
+
+<!-- NO AudioContext patching. Let Godot handle audio natively. -->
+
+<script>
+// PERF (2026-07-31, Sam: web build "choppy visually"): the engine
+// sizes its drawing buffer at CSS-size x devicePixelRatio, so a
+// 1280x720 window on a 1.5-DPR laptop rendered every full-screen
+// layer at 1920x1080 — 2.25x the pixels for zero gameplay value —
+// and an itch fullscreen on a 4K panel would pay ~9x. Spoofing DPR
+// before the engine script loads pins rendering to 1x CSS pixels,
+// additionally capped at 1920 wide on huge monitors (the getter can
+// return <1; the engine scales coherently, input included, because
+// it reads this same value). The browser upscales the canvas in
+// hardware. Art is authored at 1280x720 — the loss is imperceptible,
+// the fill-rate cut is not.
+// WEB-1031 (Sam, 2026-10-31): the loss was not imperceptible ("in
+// general, the graphics on web look a bit fuzzy"), so that drawing is now
+// the Render Quality setting's "balanced", and "sharp" draws at the
+// screen's real density, at most 2560 pixels wide. The engine reads the
+// getter every frame, so a change applies on the next one. The choice
+// comes from the game's settings (ui_app_boot.gd apply_render_quality)
+// and is kept in localStorage so the next load starts at it; before any
+// choice, a browser drawing WebGL in software gets "balanced".
+(function () {
+	var nativeDpr = null;
+	try {
+		var d = Object.getOwnPropertyDescriptor(window, 'devicePixelRatio')
+			|| Object.getOwnPropertyDescriptor(Object.getPrototypeOf(window), 'devicePixelRatio')
+			|| (window.Window && Object.getOwnPropertyDescriptor(window.Window.prototype, 'devicePixelRatio'));
+		if (d && typeof d.get === 'function') { nativeDpr = function () { return d.get.call(window); }; }
+	} catch (e) { nativeDpr = null; }
+	var bootDpr = window.devicePixelRatio || 1;
+	function realDpr() {
+		try { var v = nativeDpr ? nativeDpr() : bootDpr; return v > 0 ? v : 1; } catch (e) { return bootDpr; }
+	}
+	// Software WebGL (Windows' WARP "Microsoft Basic Render Driver",
+	// SwiftShader, llvmpipe): the browser refuses a context that asks to
+	// fail on a major performance caveat, or names its renderer.
+	function softwareGl() {
+		var lose = function (gl) {
+			try { var x = gl && gl.getExtension('WEBGL_lose_context'); if (x) { x.loseContext(); } } catch (e) {}
+		};
+		try {
+			var fast = document.createElement('canvas').getContext('webgl2', { failIfMajorPerformanceCaveat: true });
+			if (!fast) {
+				var any = document.createElement('canvas').getContext('webgl2');
+				lose(any);
+				return !!any;   // WebGL 2 only with a caveat; none at all is the missing-features notice's case
+			}
+			var name = '';
+			var info = fast.getExtension('WEBGL_debug_renderer_info');
+			if (info) { name = String(fast.getParameter(info.UNMASKED_RENDERER_WEBGL) || ''); }
+			lose(fast);
+			return /SwiftShader|Basic Render|llvmpipe|softpipe|Software/i.test(name);
+		} catch (e) { return false; }
+	}
+	window.__incremortal_software_gl = softwareGl();
+	var quality = null;
+	try { quality = window.localStorage.getItem('incremortal_render_quality'); } catch (e) { quality = null; }
+	if (quality !== 'sharp' && quality !== 'balanced') {
+		quality = window.__incremortal_software_gl ? 'balanced' : 'sharp';
+	}
+	window.__incremortal_render_quality = quality;
+	window.__incremortal_set_render_quality = function (q) {
+		if (q !== 'sharp' && q !== 'balanced') { return; }
+		window.__incremortal_render_quality = q;
+		try { window.localStorage.setItem('incremortal_render_quality', q); } catch (e) { /* kept for this page only */ }
+	};
+	try {
+		Object.defineProperty(window, 'devicePixelRatio', {
+			configurable: true,
+			get: function () {
+				var w = Math.max(window.innerWidth, 1);
+				if (window.__incremortal_render_quality === 'sharp') { return Math.min(realDpr(), 2560 / w); }
+				return Math.min(1, 1920 / w);
+			},
+		});
+	} catch (e) { /* worst case: native DPR, i.e. the old behavior */ }
+})();
+
+// No cursor block (Sam, 2026-10-31 19:54 UTC: "get rid of the custom cursor
+// for browser all together"). SETTINGS-1031 and CURSOR-CLICK-1031 had one
+// here: it declared the engine's cursor image at the screen's density and
+// kept each image loaded. Browsers still dropped the 80 px quill near the
+// page's edges (a cursor over 32 page pixels may not cross them), so the web
+// build uses the system arrow (UiStyle.custom_cursor_enabled).
+
+// The web frame cap: one that divides the screen's refresh evenly (72 on
+// 144 Hz). A browser draws only on the screen's refresh. The engine runs
+// unlimited on web (Engine.max_fps 0) and this runs its frames on every Nth
+// refresh, N = window.__incremortal_frame_div, which the game sets from the
+// frame-rate setting and the refresh rate measured here (ui_app_boot.gd
+// web_frame_divisor). The engine asks for each frame through the global
+// requestAnimationFrame, so the wrapper sits in front of it, and every
+// caller keeps the same pace: a refresh is due once N - 0.5 refreshes have
+// passed since the last one that ran a frame, and every callback waiting on
+// it runs in it, so a second caller (the loading screen's animation, a
+// measuring tool) gets the engine's frames. The wait is counted in time, not
+// in callbacks: when a frame takes longer than a refresh the browser skips
+// refreshes for everyone, and counting callbacks would then wait out N more.
+// A refresh is told apart by more than its time: a coarse browser clock
+// (Firefox's resistFingerprinting, steps of about 16.7 ms) gives several
+// refreshes in a row one time, so only a callback asked for before the last
+// frame ran can share that frame's refresh.
+// The measurement reads the last 60 gaps between refreshes (refreshRead
+// below); a missed refresh only ever lengthens a gap. The cloud lane drives
+// this block in node: tools/web_frame_pacer_check.js (the pacing) and
+// tools/web_refresh_estimate_check.js (the refresh reading).
+(function () {
+	if (typeof window.requestAnimationFrame !== 'function') { return; }
+	var raf = window.requestAnimationFrame.bind(window);
+	var caf = typeof window.cancelAnimationFrame === 'function' ? window.cancelAnimationFrame.bind(window) : function () {};
+	window.__incremortal_frame_div = 1;
+	window.__incremortal_refresh_hz = 0;
+	var gaps = [];
+	var lastT = -1;
+	// The refresh the gaps show. Dropped frames make gaps of two or three
+	// refreshes, runs of them can outnumber the single ones, and a browser
+	// clock rounded to the millisecond blurs the edges, so a reading that
+	// counts gaps first is fooled somewhere. Nothing is shorter than one
+	// refresh, so the shortest gaps anchor it: every gap under half as long
+	// again as the tenth-shortest-percent one (or 2 ms longer, for a
+	// whole-millisecond clock at 240 Hz and up) is one refresh, and their
+	// mean is a first period; twice more, the gaps under half as long again
+	// as that period are the one-refresh group, so a clock that wobbles by a
+	// millisecond widens it to fit. Each gap of up to four periods is then
+	// counted in whole periods, and the reading is their time over that
+	// count, which divides the clock's rounding away (a longer stall is left
+	// out, its count being the one that can slip). With fewer than one gap in
+	// ten a single refresh, the last reading stands (none yet: the engine runs
+	// on every refresh).
+	function refreshRead(list) {
+		var sorted = list.slice().sort(function (a, b) { return a - b; });
+		var shortest = sorted[Math.floor(sorted.length / 10)];
+		var edge = Math.max(shortest * 1.5, shortest + 2);
+		var period = 0;
+		// Twice more with the edge at half as long again as the period found,
+		// so a clock that wobbles widens the one-refresh group to fit it.
+		for (var pass = 0; pass < 3; pass++) {
+			var sum = 0;
+			var ones = 0;
+			for (var i = 0; i < list.length; i++) {
+				if (list[i] < edge) { sum += list[i]; ones++; }
+			}
+			if (ones * 10 < list.length) { return 0; }
+			period = sum / ones;
+			edge = period * 1.5;
+		}
+		var span = 0;
+		var beats = 0;
+		for (var j = 0; j < list.length; j++) {
+			var n = Math.round(list[j] / period);
+			if (n >= 1 && n <= 4) { span += list[j]; beats += n; }
+		}
+		return span > 0 ? 1000 * beats / span : 0;
+	}
+	function note(t) {
+		if (!isFinite(t)) { return; }
+		if (lastT >= 0) {
+			var gap = t - lastT;
+			// Two callbacks on one refresh share its time (gap 0); a 2 ms
+			// gap is a real refresh at 360 Hz on a whole-millisecond clock.
+			if (gap > 0.5 && gap < 100) {
+				gaps.push(gap);
+				if (gaps.length > 120) { gaps.shift(); }
+				if (gaps.length >= 10) {
+					var read = refreshRead(gaps);
+					if (read > 0) { window.__incremortal_refresh_hz = read; }
+				}
+			}
+		}
+		if (t > lastT) { lastT = t; }
+	}
+	// The first second of the page, before the engine asks for frames. It
+	// starts on a refresh's own time, not the page clock's, so its first
+	// gap is a whole refresh too.
+	var warm = 0;
+	raf(function measure(t) { note(t); if (++warm < 60) { raf(measure); } });
+	var chains = {};
+	var nextToken = 1;
+	var lastRun = -1;
+	// Frames run so far, each counted once however many callbacks share it.
+	// A callback notes the count when it asks the browser for a refresh; a
+	// count that has grown since means a frame ran after it asked.
+	var runs = 0;
+	// t equal to lastRun, for a callback asked for before that frame ran, is
+	// the refresh that ran it: every callback waiting on it runs too. One asked
+	// for since waits for a later refresh, even one a coarse clock gives the
+	// same time.
+	function joins(t, asked) { return t === lastRun && asked < runs; }
+	function due(t, asked) {
+		var div = Math.max(1, window.__incremortal_frame_div | 0);
+		var hz = window.__incremortal_refresh_hz;
+		// t below lastRun is a clock that went back.
+		if (div <= 1 || !(hz > 0) || lastRun < 0 || t < lastRun || joins(t, asked)) { return true; }
+		return t - lastRun >= (div - 0.5) * 1000 / hz;
+	}
+	window.requestAnimationFrame = function (callback) {
+		var token = nextToken++;
+		var asked = runs;
+		var tick = function (t) {
+			note(t);
+			if (due(t, asked)) {
+				if (!joins(t, asked)) { runs++; }
+				lastRun = t;
+				delete chains[token];
+				callback(t);
+			} else {
+				asked = runs;
+				chains[token] = raf(tick);
+			}
+		};
+		chains[token] = raf(tick);
+		return token;
+	};
+	window.cancelAnimationFrame = function (token) {
+		if (Object.prototype.hasOwnProperty.call(chains, token)) {
+			caf(chains[token]);
+			delete chains[token];
+		} else {
+			caf(token);
+		}
+	};
+})();
+</script>
+
+<script src="index.js"></script>
+
+<script>
+var engine = new Engine({"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":58899544,"index.wasm":24634850},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4});
+var statusDiv = document.getElementById('status');
+var progressInner = document.getElementById('status-progress-inner');
+var statusNotice = document.getElementById('status-notice');
+var canvas = document.getElementById('canvas');
+
+// A lost drawing context. A phone browser can take the game's WebGL context
+// away while the page sits in the background (and, rarely, while it is
+// shown). The engine cannot rebuild what it drew with, so the game would
+// stay blank or half drawn until the page was reloaded, and the engine's
+// own "WebGL context lost" alert, raised from a hidden page, often never
+// shows. The page reloads itself instead once it is shown again: the loading
+// screen covers the blank canvas, the game saves through its own focus-out
+// save (a window blur; main.gd's web save model), and the reload follows
+// RELOAD_WAIT_MS later, once that save has reached the browser's storage.
+// After RELOAD_LIMIT such reloads within RELOAD_WINDOW_MS the loss is left
+// to the engine as before (its alert), so a browser that cannot keep the
+// context never reloads in a loop. The listener sits on the window in the
+// capture phase, so it runs before the engine's own on the canvas and can
+// keep the event from it. The cloud lane drives this block in node:
+// tools/web_context_loss_check.js.
+(function () {
+	var RELOAD_WAIT_MS = 1500;
+	var RELOAD_LIMIT = 2;
+	var RELOAD_WINDOW_MS = 60000;
+	var RELOADS_KEY = 'incremortal_gl_reloads';
+	var lost = false;
+	var reloading = false;
+	function recentReloads(now) {
+		var list = [];
+		try { list = JSON.parse(window.sessionStorage.getItem(RELOADS_KEY) || '[]'); } catch (e) { list = []; }
+		if (!Array.isArray(list)) { list = []; }
+		return list.filter(function (t) { return typeof t === 'number' && now - t >= 0 && now - t < RELOAD_WINDOW_MS; });
+	}
+	function recover() {
+		if (!lost || reloading || document.visibilityState === 'hidden') { return; }
+		reloading = true;
+		var now = Date.now();
+		var list = recentReloads(now);
+		list.push(now);
+		try { window.sessionStorage.setItem(RELOADS_KEY, JSON.stringify(list)); } catch (e) { /* no storage: no loop guard */ }
+		progressInner.style.width = '0%';
+		statusDiv.classList.remove('hidden');
+		try { window.dispatchEvent(new Event('blur')); } catch (e) { /* the autosave stands */ }
+		window.setTimeout(function () { window.location.reload(); }, RELOAD_WAIT_MS);
+	}
+	window.addEventListener('webglcontextlost', function (ev) {
+		if (ev.target !== canvas || recentReloads(Date.now()).length >= RELOAD_LIMIT) { return; }
+		ev.stopPropagation();
+		ev.preventDefault();
+		lost = true;
+		recover();
+	}, true);
+	document.addEventListener('visibilitychange', recover);
+	window.addEventListener('pageshow', recover);
+	window.addEventListener('focus', recover);
+})();
+
+window.addEventListener('click', function() { canvas.focus(); });
+window.addEventListener('keydown', function(e) {
+	if ([32, 37, 38, 39, 40, 9].indexOf(e.keyCode) !== -1) e.preventDefault();
+});
+canvas.addEventListener('contextmenu', function(e) { e.preventDefault(); });
+
+// GAP-50 (2026-09-13): ask the browser to KEEP the IndexedDB store that
+// backs user:// (saves). Without this a storage-pressure eviction or a
+// private window silently turns every autosave into a RAM write. The
+// engine side reads OS.is_userfs_persistent() at boot (ui_app_boot.gd).
+try {
+	if (navigator.storage && navigator.storage.persist) {
+		navigator.storage.persist().catch(function () {});
+	}
+} catch (e) { /* no storage API: nothing to ask */ }
+
+// GAP-69 (2026-09-13): a second tab of the game would autosave the same
+// slot; announce ourselves and note any other tab that answers. The
+// engine reads window.__incremortal_other_tab at boot; the message the
+// player sees is Sam's (A3) — this only detects.
+// D-180 (2026-10-03, CD-206): the lock was symmetric, so a BLOCKED tab
+// answered too, and reloading the playing tab got it blocked by the tab
+// it had blocked. Only the owner answers now: the engine sets
+// window.__incremortal_owner once its boot verdict says this copy is not
+// blocked (ui_app_boot.gd). A blocked tab, a tab still loading and a tab
+// stuck on the missing-features notice never answer.
+window.__incremortal_other_tab = false;
+window.__incremortal_owner = false;
+try {
+	if (window.BroadcastChannel) {
+		var bc = new BroadcastChannel('incremortal-instance');
+		bc.onmessage = function (ev) {
+			if (ev.data === 'ping') { if (window.__incremortal_owner === true) { bc.postMessage('pong'); } }
+			else if (ev.data === 'pong') { window.__incremortal_other_tab = true; }
+		};
+		bc.postMessage('ping');
+	}
+} catch (e) { /* no channel: single tab assumed */ }
+
+// MD-20-8 (ChatGPT daily findings, 2026-10-30 AM, #20; built 2026-11-03):
+// the ping goes out once, so two tabs that loaded together both pinged
+// before either owned, neither answered, and both played and saved. Where
+// the browser has the Web Locks API (every current browser, on https and
+// localhost) the save is now claimed with a lock this page holds for its
+// whole life. The browser grants a lock to one page at a time, so of two
+// tabs loading together exactly one holds it. It is asked for with
+// ifAvailable: a tab that finds it taken is told so at once and never
+// waits in line, so a blocked tab cannot become the owner later, and an
+// owner that reloads finds it free again (a page's lock goes with the
+// page). The browser may let a reloading page's lock go a moment after its
+// new page asks, so a refusal is asked again CLAIM_RETRY_MS later, three
+// times (about a second), before it stands. The ping stays beside it: an
+// owner from a build before the lock still blocks a new tab, which then
+// lets its lock go so it cannot block the next tab once that owner
+// closes; where the browser has no locks the ping is the whole guard, with
+// its startup race (D-180's owner-only answer is unchanged).
+// window.__incremortal_claim is 'pending' until the claim settles, then
+// 'held', 'denied' or 'fallback' (no lock to ask for), and 'released' once
+// a blocked copy has let its lock go. The engine reads it once, at boot
+// (ui_app_boot.gd WEB_BLOCKED_JS), and that read cannot wait on a promise,
+// so the engine is not started until the claim has settled: the browser
+// answers within milliseconds, and if it never does the page stops waiting
+// after CLAIM_WAIT_MS and starts on the ping alone. A tab stuck on the
+// missing-features notice never asks.
+window.__incremortal_claim = 'pending';
+var CLAIM_WAIT_MS = 3000;
+var CLAIM_RETRY_MS = [100, 300, 600];
+function claimInstance(start) {
+	var settled = false;
+	var settle = function (state) {
+		if (settled) { return; }
+		settled = true;
+		window.__incremortal_claim = state;
+		try { start(); } catch (e) { console.error(e); }
+	};
+	var ask = function (attempt) {
+		navigator.locks.request('incremortal-instance', { ifAvailable: true }, function (lock) {
+			if (lock === null) {
+				if (attempt < CLAIM_RETRY_MS.length) {
+					setTimeout(function () { ask(attempt + 1); }, CLAIM_RETRY_MS[attempt]);
+				} else {
+					settle('denied');
+				}
+				return undefined;
+			}
+			// Held until the page goes away, or until the engine finds this
+			// copy blocked after all (ui_app_boot.gd WEB_RELEASE_JS).
+			var held = new Promise(function (release) {
+				window.__incremortal_release_claim = function () { window.__incremortal_claim = 'released'; release(); };
+			});
+			settle('held');
+			return held;
+		}).catch(function () { settle('fallback'); });
+	};
+	try {
+		if (!navigator.locks || typeof navigator.locks.request !== 'function') { settle('fallback'); return; }
+		setTimeout(function () { settle('fallback'); }, CLAIM_WAIT_MS);
+		ask(0);
+	} catch (e) { settle('fallback'); }
+}
+
+// GAP-53 (2026-09-13): Godot's stock shell checks the engine's
+// requirements before starting; the custom shell dropped that and an
+// unsupported browser got a bare "Error:" under a full progress bar.
+var missing = [];
+try {
+	missing = Engine.getMissingFeatures({ threads: false });
+} catch (e) { missing = []; }
+if (missing.length) {
+	document.getElementById('status-progress').style.display = 'none';
+	statusNotice.textContent = 'This browser is missing what the game needs: ' + missing.join(', ')
+		+ '. A current Chrome, Firefox or Edge with WebGL 2 will run it.';
+	throw new Error('Missing engine features: ' + missing.join(', '));
+}
+
+claimInstance(function () {
+	engine.startGame({
+		'canvas': canvas,
+		'onProgress': function(current, total) {
+			if (total > 0) progressInner.style.width = (current / total * 100) + '%';
+		},
+	}).then(function() {
+		statusDiv.classList.add('hidden');
+		canvas.focus();
+	}).catch(function(err) {
+		statusNotice.textContent = 'Error: ' + err.message;
+		console.error(err);
+	});
+});
+</script>
+</body>
+</html>
+
+<script defer src="https://static.itch.io/htmlgame.js" type="text/javascript"></script>

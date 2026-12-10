@@ -1,0 +1,51 @@
+# Incremortal 简体中文汉化（网页版）
+
+> 游戏原名 **Incremortal** v0.3.4 by **Sam** — 魔法主题增量 RPG（学院 / 三幕 / 轮回重生）
+> 原作：https://incremortal-dev-sam.itch.io/incremortal
+
+本仓库是游戏网页版的**简体中文补丁构建**，可直接游玩（GitHub Pages 托管）。
+游戏素材版权归原作者 Sam 所有；本仓库仅用于中文玩家的本地化体验，请支持原作。
+
+## 在线游玩
+
+启用 GitHub Pages 后访问：https://LinLei0102.github.io/incremortal-cn/
+
+首次加载需下载约 66 MB 的 index.pck，请等进度条走完。
+
+## 汉化范围
+
+| 项 | 数量 |
+|---|---|
+| 去重词条 | 5,102 → 译出 5,101 |
+| 实际替换 | 5,794 处，涉及 130 个脚本 |
+| 覆盖内容 | 全部界面、任务/物品/法术/地点名、图鉴与帮助长文、剧情文本、工具提示、加载台词 |
+
+中文使用缝合像素字体 Fusion Pixel（12px proportional zh_hans，OFL 许可，见 FUSION_PIXEL_OFL.txt），
+以运行时动态加载方式接入，与游戏原有 Alegreya 字体组成 fallback 链。
+
+## 技术实现
+
+1. 游戏为 Godot 4.6.1 导出，网页版全部资源在 index.pck（格式 v3：目录在尾部，偏移相对 file_base）。
+2. .gdc 是 GDSC + zstd 压缩字节码，用 GDRE Tools 反编译成 .gd。
+3. 翻译后重新编译 .gdc（字节码 101 / 4.5.0 定义，与原版 header 一致），再用 --pck-patch 写回 pck。
+4. 字体不能走 Godot 导入系统：TTF 以 res://fusion_cjk.dat 塞进包内，启动时 FontFile.load_dynamic_font() 读取并挂到主题 fallback。
+5. 场景静态文本（.tscn 的 text=）运行时读的是 .scn 二进制，改用代码在 _ready 覆盖。
+
+### 翻译时的四道防崩规则
+
+GDScript 里字符串既可能是显示文本，也可能是标识符。踩过三个坑后固化为规则：
+
+- **词法级替换**：只在完整字符串字面量上替换（避免 "fight" and "fight:" 这类跨字面量误替换）
+- **全大写标识符不翻**："TASKS"、"ITEMS"、"TASKS:" 是 get_script_constant_map() 的键，翻了所有数据表会变空
+- **& 前缀的 StringName 不翻**，**meta / 信号 / 节点路径上下文不翻**：set_meta("earned") 之类只接受 ASCII 标识符
+- **逐行自检**：替换后重扫该行，引号不平衡即回滚
+
+## 本地运行
+
+    python -m http.server 8099
+    # 打开 http://127.0.0.1:8099/
+
+## 已知取舍
+
+- 游戏名 Incremortal、图标内嵌数字、纯格式串保留英文
+- 像素字体在 13–20px 字号下按整数倍缩放，个别处偏小或偏糊属字体特性
