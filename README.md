@@ -12,6 +12,20 @@
 
 首次加载需下载约 66 MB 的 index.pck，请等进度条走完。
 
+## 离线包（无需联网游玩）
+
+不想在线玩、或想留一份本地存档？下载 Releases 里的 **`Incremortal-CN-v1-离线版.zip`**（约 63 MB）：
+
+1. 解压到任意目录（建议纯英文路径）
+2. 双击 **`启动游戏.bat`**（或 `START.bat`）—— 脚本自动开本地服务器并用浏览器打开游戏
+3. 玩完关掉标题为 `Incremortal CN Server` 的黑窗口即可
+
+**免安装**：启动脚本会依次尝试 Python → py → Node.js → PowerShell，
+Windows 10/11 自带 PowerShell，所以即使什么都没装也能玩。macOS/Linux 用 `bash 启动游戏.sh`。
+
+> 说明：Godot 网页版用 fetch 读取 `index.pck`，浏览器不允许 `file://` 直读，
+> 所以必须经 `http://127.0.0.1`。离线包已把这一步封装进启动脚本，端口自动分配。
+
 ## 汉化范围
 
 | 项 | 数量 |
