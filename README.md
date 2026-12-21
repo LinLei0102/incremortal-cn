@@ -14,7 +14,7 @@
 
 ## 离线包（无需联网游玩）
 
-不想在线玩、或想留一份本地存档？下载 Releases 里的 **`Incremortal-CN-v1-离线版.zip`**（约 63 MB）：
+不想在线玩、或想留一份本地存档？下载 Releases 里的 **`Incremortal-CN-v1-offline.zip`**（约 63 MB）：
 
 1. 解压到任意目录（建议纯英文路径）
 2. 双击 **`启动游戏.bat`**（或 `START.bat`）—— 脚本自动开本地服务器并用浏览器打开游戏
