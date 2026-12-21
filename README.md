@@ -1,10 +1,19 @@
-# Incremortal 简体中文汉化（网页版）
+# Incremortal 简体中文汉化
 
 > 游戏原名 **Incremortal** v0.3.4 by **Sam** — 魔法主题增量 RPG（学院 / 三幕 / 轮回重生）
 > 原作：https://incremortal-dev-sam.itch.io/incremortal
 
-本仓库是游戏网页版的**简体中文补丁构建**，可直接游玩（GitHub Pages 托管）。
+本仓库提供游戏的**简体中文补丁构建**：Windows 原生 exe、网页版离线包、以及在线试玩（GitHub Pages）。
 游戏素材版权归原作者 Sam 所有；本仓库仅用于中文玩家的本地化体验，请支持原作。
+
+## Windows 原生 exe（推荐）
+
+下载 Releases 里的 **`Incremortal-CN-v1.1-win64.zip`**（约 98 MB），解压后双击 `Incremortal-CN.exe` 即可玩。
+**单文件 exe，游戏数据已内嵌，无需安装、无需联网、无需 Python / 浏览器。**
+
+- 系统要求：Windows 10/11 64 位，显卡支持 OpenGL
+- 存档位置：`%APPDATA%\Godot\app_userdata\Incremortal\`（与网页版 localStorage 不互通）
+- 运行时 Godot 4.7.2，游戏数据由原版 4.6.1 构建打补丁而来，已验证兼容
 
 ## 在线游玩
 
